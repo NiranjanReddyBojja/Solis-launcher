@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.solis.launcher.ui.away.AwayScreen
 import com.solis.launcher.ui.dialogs.AccessibilityDisclosureDialog
 import com.solis.launcher.ui.dialogs.AppActionsSheet
+import com.solis.launcher.ui.dialogs.HomeEntryActionsSheet
 import com.solis.launcher.ui.dialogs.ImpulseInterceptorDialog
 import com.solis.launcher.ui.dialogs.LaunchCountdownDialog
 import com.solis.launcher.ui.dialogs.NotesPickerDialog
@@ -26,9 +28,18 @@ import com.solis.launcher.ui.theme.SolisColors
 /** Renders the current screen and, on top of it, at most one dialog. */
 @Composable
 fun SolisRoot(state: LauncherUiState, onAction: (LauncherAction) -> Unit) {
+    // Full-screen panels cover everything; hide what is underneath from screen readers too.
+    val coveredByPanel = when (state.dialog) {
+        LauncherDialog.ImpulseInterceptor,
+        LauncherDialog.NotesPicker,
+        is LauncherDialog.AccessibilityDisclosure,
+        is LauncherDialog.LaunchCountdown -> true
+        else -> false
+    }
     Box(modifier = Modifier.fillMaxSize().background(SolisColors.Black)) {
         AnimatedContent(
             targetState = state.screen,
+            modifier = if (coveredByPanel) Modifier.clearAndSetSemantics { } else Modifier,
             transitionSpec = {
                 if (targetState == Screen.DRAWER) {
                     (slideInVertically { it / 3 } + fadeIn()) togetherWith fadeOut()
@@ -70,10 +81,25 @@ fun SolisRoot(state: LauncherUiState, onAction: (LauncherAction) -> Unit) {
                 isHidden = dialog.app.packageName in state.prefs.hiddenPackages,
                 isDistraction = dialog.app.packageName in state.prefs.distractionPackages,
                 launchDelaySeconds = state.prefs.launchDelaySeconds,
+                isOnHome = state.isOnHome(dialog.app),
+                homeFull = state.homeFull,
+                onToggleHome = { onAction(LauncherAction.ToggleOnHome(dialog.app)) },
                 onAppInfo = { onAction(LauncherAction.OpenAppInfo(dialog.app)) },
                 onUninstall = { onAction(LauncherAction.Uninstall(dialog.app)) },
                 onToggleHidden = { onAction(LauncherAction.ToggleHidden(dialog.app)) },
                 onToggleDistraction = { onAction(LauncherAction.ToggleDistraction(dialog.app)) },
+                onDismiss = dismiss,
+            )
+            is LauncherDialog.HomeEntryActions -> HomeEntryActionsSheet(
+                entry = dialog.entry,
+                index = dialog.index,
+                count = dialog.count,
+                onMoveUp = { onAction(LauncherAction.MoveHomeEntry(dialog.entry.id, -1)) },
+                onMoveDown = { onAction(LauncherAction.MoveHomeEntry(dialog.entry.id, +1)) },
+                onRemove = { onAction(LauncherAction.RemoveHomeEntry(dialog.entry.id)) },
+                onAppOptions = (dialog.entry as? HomeEntry.AppItem)?.let { item ->
+                    { onAction(LauncherAction.LongPressApp(item.app)) }
+                },
                 onDismiss = dismiss,
             )
             is LauncherDialog.LaunchCountdown -> LaunchCountdownDialog(

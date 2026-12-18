@@ -28,6 +28,9 @@ fun AppActionsSheet(
     isHidden: Boolean,
     isDistraction: Boolean,
     launchDelaySeconds: Int,
+    isOnHome: Boolean,
+    homeFull: Boolean,
+    onToggleHome: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
     onToggleHidden: () -> Unit,
@@ -52,6 +55,15 @@ fun AppActionsSheet(
         ) {
             Text(app.label.lowercase(), style = MaterialTheme.typography.labelMedium, color = SolisColors.Accent)
             Spacer(Modifier.height(8.dp))
+            TextAction(
+                text = when {
+                    isOnHome -> "remove from home"
+                    homeFull -> "add to home (home is full)"
+                    else -> "add to home"
+                },
+                onClick = onToggleHome,
+                color = if (!isOnHome && homeFull) SolisColors.Accent else SolisColors.White,
+            )
             TextAction("app info", onAppInfo)
             TextAction("uninstall", onUninstall)
             TextAction(

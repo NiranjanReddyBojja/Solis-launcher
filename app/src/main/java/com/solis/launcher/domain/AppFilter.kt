@@ -36,6 +36,28 @@ object AppFilter {
         return if (first in 'a'..'z') first.uppercaseChar() else OTHER
     }
 
+    /**
+     * Apps whose name matches [query], ignoring case and accents. Names that start with the
+     * query come first, then names with a word starting with it, then any other match.
+     * A blank query returns nothing: the full list is shown instead.
+     */
+    fun search(sorted: List<AppEntry>, query: String): List<AppEntry> {
+        val q = sortKey(query)
+        if (q.isEmpty()) return emptyList()
+        return sorted.mapNotNull { app ->
+            val name = sortKey(app.label)
+            val rank = when {
+                name.startsWith(q) -> 0
+                name.split(WORD_BREAK).any { it.startsWith(q) } -> 1
+                name.contains(q) -> 2
+                else -> return@mapNotNull null
+            }
+            rank to app
+        }.sortedBy { it.first }.map { it.second }
+    }
+
+    private val WORD_BREAK = Regex("[^\\p{L}\\p{N}]+")
+
     /** Lowercase, trimmed, accents removed, so sorting ignores case and diacritics. */
     private fun sortKey(label: String): String =
         Normalizer.normalize(label.trim(), Normalizer.Form.NFD)

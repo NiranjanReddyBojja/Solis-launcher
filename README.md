@@ -5,7 +5,7 @@ A distraction-free Android home screen. Black, white and grey only, one monospac
 
 - Kotlin + Jetpack Compose (Material3), Coroutines/Flow, DataStore Preferences
 - MVI: `UI -> LauncherViewModel -> DataStoreManager / AppRepository / system services`
-- minSdk 29 (Android 10), targetSdk/compileSdk 35 (Android 15)
+- minSdk 29 (Android 10), targetSdk/compileSdk 36 (Android 16, required by Google Play for new apps)
 - Free: every feature is available to everyone, no purchases or accounts
 
 ## Build
@@ -14,8 +14,23 @@ Open the folder in Android Studio (Ladybug or newer) or run:
 
 ```
 ./gradlew :app:assembleDebug     # APK in app/build/outputs/apk/debug
-./gradlew :app:testDebugUnitTest # pure-Kotlin rules: app list, curfew, quotes, time away, reflections
+./gradlew :app:testDebugUnitTest # pure-Kotlin rules: app list, search, home layout, curfew, quotes, time away
+./gradlew :app:bundleRelease     # signed AAB for Google Play (needs keystore.properties, below)
 ```
+
+### Release signing
+
+The release build is signed only when a `keystore.properties` file sits in the project root
+(it is git-ignored, and so are `*.jks` / `*.keystore`). It holds four lines:
+
+```
+storeFile=C:/path/to/upload-keystore.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Never commit the keystore or this file. Without it, `bundleRelease` still builds, unsigned.
 
 Install, press Home, and pick Solis (or use the in-app "set as default" prompt).
 
@@ -23,15 +38,20 @@ Install, press Home, and pick Solis (or use the in-app "set as default" prompt).
 
 | Where | Gesture | Result |
 |---|---|---|
-| Home | swipe up | app list: every app A to Z under letter headings; tap a letter on the right to jump |
+| Home | tap an item | opens it (up to 7 items; starts with phone, messages, notes, calendar, camera) |
+| Home | long-press an item | move up / down, remove from home, app options |
+| Home | swipe up | app list: search field plus every app A to Z under letter headings |
 | Home | swipe down | notification shade |
-| Home | tap clock / date | alarms / calendar |
-| Home | long-press clock | settings |
+| Home | hold empty space | settings |
+| Home | double-tap empty space | screen off (opt-in in settings; needs the accessibility service) |
+| Home | tap clock / date | alarms / calendar (long-press clock also opens settings) |
 | Home | tap quote | next quote (otherwise rotates every 6 hours) |
-| Home | tap "~ a moment" | box breathing and the daily reflection prompt |
-| Home | tap "time away" or the away line | how long you've stayed out of flagged apps |
-| App list | long-press app | app info, uninstall, move to the vault, launch delay |
-| Anywhere | back | closes any screen; never leaves the launcher |
+| Home | tap "~ moment" / "⚡ pause" / "◷ away" | breathing and reflection / impulse pause / time away |
+| App list | type | ranked search (name start, then word start, then anywhere); Go opens the top match |
+| App list | drag along the letters on the right | scrub through the list, with a big letter preview |
+| App list | pull down at the top | back to home |
+| App list | long-press app | add to / remove from home, app info, uninstall, vault, launch delay |
+| Anywhere | back | clears search, closes any screen; never leaves the launcher |
 
 ## Project layout
 
@@ -72,9 +92,12 @@ app/src/main/java/com/solis/launcher/
    1 d, 3 d, 7 d…) and your personal best. Home shows the shortest current streak, and the
    launch countdown reminds you what opening the app costs.
 
-## Before publishing on Google Play
+## Google Play
 
-- **PACKAGE_USAGE_STATS**: only used on-device for the time-away feature. Mention it in the
+The store listing text, screenshots, graphics and every App content answer are in `play/`.
+The privacy policy is `PRIVACY.md` (linked from settings > about).
+
+- **PACKAGE_USAGE_STATS**: only used on-device for the time-away feature. Mentioned in the
   privacy policy; usage access is granted by the user in system settings.
 - **QUERY_ALL_PACKAGES**: fill the permissions declaration form, core use case "launcher".
 - **Accessibility**: Solis shows a prominent disclosure before opening accessibility settings.

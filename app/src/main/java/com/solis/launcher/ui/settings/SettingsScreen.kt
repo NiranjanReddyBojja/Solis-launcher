@@ -3,6 +3,7 @@ package com.solis.launcher.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import com.solis.launcher.BuildConfig
 import com.solis.launcher.domain.CurfewPolicy
+import com.solis.launcher.domain.HomeLayout
 import com.solis.launcher.domain.FocusSession
 import com.solis.launcher.domain.LauncherPreferences
 import com.solis.launcher.ui.LauncherAction
@@ -104,6 +107,29 @@ fun SettingsScreen(
             )
         }
 
+        section("home")
+        item {
+            Text(
+                "${prefs.homeItems.size} of ${HomeLayout.MAX_ITEMS} on home. long-press an app in the list to add it; long-press it on home to move or remove it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = SolisColors.Accent,
+            )
+            TextAction("[ reset to the five essentials ]", { onAction(LauncherAction.ResetHome) },
+                style = MaterialTheme.typography.labelLarge)
+            Toggle("show the quote", prefs.showQuote, color) {
+                onAction(LauncherAction.SetShowQuote(!prefs.showQuote))
+            }
+            Toggle("show today's status line", prefs.showStats, color) {
+                onAction(LauncherAction.SetShowStats(!prefs.showStats))
+            }
+            Toggle("double-tap empty space to lock", prefs.doubleTapToLock, color) {
+                onAction(LauncherAction.SetDoubleTapToLock(!prefs.doubleTapToLock))
+            }
+            Toggle("open the keyboard with the app list", prefs.keyboardOnAppList, color) {
+                onAction(LauncherAction.SetKeyboardOnAppList(!prefs.keyboardOnAppList))
+            }
+        }
+
         section("focus session")
         item {
             if (state.focusActive) {
@@ -124,8 +150,10 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FocusSession.PRESETS_MINUTES.forEach { minutes ->
                         SolisOutlinedButton(
-                            text = "[ $minutes min ]",
+                            text = "$minutes min",
                             onClick = { onAction(LauncherAction.StartFocus(minutes)) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 14.dp),
                         )
                     }
                 }
@@ -170,13 +198,13 @@ fun SettingsScreen(
                 plusEnabled = prefs.launchDelaySeconds < LauncherPreferences.MAX_LAUNCH_DELAY_SECONDS,
             )
             Text(
-                "${prefs.distractionPackages.size} apps flagged. long-press an app in the list to flag it. solis counts your time away from flagged apps.",
+                "${appCount(prefs.distractionPackages.size)} flagged. long-press an app in the list to flag it. solis counts your time away from flagged apps.",
                 style = MaterialTheme.typography.bodySmall,
                 color = SolisColors.Accent,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "${prefs.hiddenPackages.size} apps in the vault, at the end of the app list.",
+                "${appCount(prefs.hiddenPackages.size)} in the vault, at the end of the app list.",
                 style = MaterialTheme.typography.bodySmall,
                 color = SolisColors.Accent,
             )
@@ -207,6 +235,17 @@ fun SettingsScreen(
             }
         }
         item { QuoteComposer(color) { onAction(LauncherAction.AddQuote(it)) } }
+
+        section("about")
+        item {
+            Text(
+                "solis ${BuildConfig.VERSION_NAME}. free, no ads, no account. nothing you do here leaves your phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = SolisColors.Accent,
+            )
+            TextAction("[ privacy policy ]", { onAction(LauncherAction.OpenPrivacyPolicy) },
+                style = MaterialTheme.typography.labelLarge)
+        }
 
         item { Spacer(Modifier.height(48.dp)) }
     }
@@ -309,3 +348,5 @@ private fun QuoteComposer(color: androidx.compose.ui.graphics.Color, onAdd: (Str
         )
     }
 }
+
+private fun appCount(n: Int): String = if (n == 1) "1 app" else "$n apps"

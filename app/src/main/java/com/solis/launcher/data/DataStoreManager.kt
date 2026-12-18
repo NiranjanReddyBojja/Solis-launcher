@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.solis.launcher.domain.CurfewConfig
 import com.solis.launcher.domain.AwayTime
+import com.solis.launcher.domain.HomeLayout
 import com.solis.launcher.domain.LauncherPreferences
 import com.solis.launcher.domain.Reflection
 import com.solis.launcher.domain.SelfCare
@@ -59,6 +60,12 @@ class DataStoreManager(
         val FOCUS_UNTIL = longPreferencesKey("focus_until")
         val REFLECTIONS = stringPreferencesKey("reflections")
         val AWAY_BEST = stringPreferencesKey("away_best")
+        val HOME_ITEMS = stringPreferencesKey("home_items")
+        val SHOW_QUOTE = booleanPreferencesKey("show_quote")
+        val SHOW_STATS = booleanPreferencesKey("show_stats")
+        val DOUBLE_TAP_LOCK = booleanPreferencesKey("double_tap_lock")
+        val KEYBOARD_ON_LIST = booleanPreferencesKey("keyboard_on_app_list")
+        val SWIPE_HINT_SEEN = booleanPreferencesKey("swipe_hint_seen")
     }
 
     val preferences: Flow<LauncherPreferences> = store.data
@@ -93,8 +100,33 @@ class DataStoreManager(
             focusUntilMillis = p[Keys.FOCUS_UNTIL] ?: 0L,
             reflections = SelfCare.decode(p[Keys.REFLECTIONS]),
             awayBestMillis = AwayTime.decodeBest(p[Keys.AWAY_BEST]),
+            homeItems = HomeLayout.decode(p[Keys.HOME_ITEMS]),
+            showQuote = p[Keys.SHOW_QUOTE] ?: true,
+            showStats = p[Keys.SHOW_STATS] ?: true,
+            doubleTapToLock = p[Keys.DOUBLE_TAP_LOCK] ?: false,
+            keyboardOnAppList = p[Keys.KEYBOARD_ON_LIST] ?: false,
+            swipeHintSeen = p[Keys.SWIPE_HINT_SEEN] ?: false,
         )
     }
+
+    // ---- Home --------------------------------------------------------------------------------
+
+    /** Applies [change] to the saved home entries in one atomic edit. */
+    suspend fun updateHomeItems(change: (List<String>) -> List<String>) = store.edit { p ->
+        p[Keys.HOME_ITEMS] = HomeLayout.encode(change(HomeLayout.decode(p[Keys.HOME_ITEMS])))
+    }
+
+    suspend fun resetHomeItems() = store.edit { it.remove(Keys.HOME_ITEMS) }
+
+    suspend fun setShowQuote(show: Boolean) = store.edit { it[Keys.SHOW_QUOTE] = show }
+
+    suspend fun setShowStats(show: Boolean) = store.edit { it[Keys.SHOW_STATS] = show }
+
+    suspend fun setDoubleTapToLock(enabled: Boolean) = store.edit { it[Keys.DOUBLE_TAP_LOCK] = enabled }
+
+    suspend fun setKeyboardOnAppList(enabled: Boolean) = store.edit { it[Keys.KEYBOARD_ON_LIST] = enabled }
+
+    suspend fun setSwipeHintSeen() = store.edit { it[Keys.SWIPE_HINT_SEEN] = true }
 
     // ---- Metrics ---------------------------------------------------------------------------
 
@@ -152,6 +184,7 @@ class DataStoreManager(
         p[Keys.DISTRACTIONS]?.let { p[Keys.DISTRACTIONS] = it - packageName }
         if (p[Keys.NOTES_PACKAGE] == packageName) p.remove(Keys.NOTES_PACKAGE)
         p[Keys.AWAY_BEST]?.let { p[Keys.AWAY_BEST] = AwayTime.encodeBest(AwayTime.decodeBest(it) - packageName) }
+        p[Keys.HOME_ITEMS]?.let { p[Keys.HOME_ITEMS] = HomeLayout.encode(HomeLayout.forgetPackage(HomeLayout.decode(it), packageName)) }
     }
 
     // ---- Quotes ----------------------------------------------------------------------------

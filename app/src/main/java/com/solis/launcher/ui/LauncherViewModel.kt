@@ -1,6 +1,8 @@
 package com.solis.launcher.ui
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -15,6 +17,8 @@ import com.solis.launcher.domain.AppFilter
 import com.solis.launcher.domain.AwayTime
 import com.solis.launcher.domain.CurfewPolicy
 import com.solis.launcher.domain.FocusSession
+import com.solis.launcher.domain.HomeLayout
+import com.solis.launcher.system.Essential
 import com.solis.launcher.domain.LauncherPreferences
 import com.solis.launcher.domain.QuoteRotation
 import com.solis.launcher.domain.Reflection
@@ -68,6 +72,7 @@ class LauncherViewModel(
         val accessibilityEnabled: Boolean = false,
         val usageAccessGranted: Boolean = false,
         val lastSeenMillis: Map<String, Long> = emptyMap(),
+        val searchQuery: String = "",
     )
 
     private val session = MutableStateFlow(Session())
@@ -112,7 +117,20 @@ class LauncherViewModel(
             accessibilityEnabled = s.accessibilityEnabled,
             usageAccessGranted = s.usageAccessGranted,
             lastSeenMillis = s.lastSeenMillis,
+            homeEntries = homeEntries(p.homeItems, apps),
+            searchQuery = s.searchQuery,
+            searchResults = AppFilter.search(visible, s.searchQuery),
         )
+    }
+
+    /** Resolves saved home ids into things to show. Apps that are gone are skipped. */
+    private fun homeEntries(ids: List<String>, apps: List<AppEntry>): List<HomeEntry> {
+        val byKey = apps.associateBy { it.key }
+        return ids.mapNotNull { id ->
+            HomeLayout.essentialName(id)?.let { name ->
+                runCatching { Essential.valueOf(name) }.getOrNull()?.let { HomeEntry.EssentialEntry(id, it) }
+            } ?: HomeLayout.appKey(id)?.let { key -> byKey[key]?.let { HomeEntry.AppItem(id, it) } }
+        }
     }
 
     val state: StateFlow<LauncherUiState> = combine(snapshot, clock) { base, now ->
@@ -137,7 +155,10 @@ class LauncherViewModel(
 
     fun onAction(action: LauncherAction) {
         when (action) {
-            LauncherAction.OpenDrawer -> session.update { it.copy(screen = Screen.DRAWER, vaultOpen = false) }
+            LauncherAction.OpenDrawer -> {
+                session.update { it.copy(screen = Screen.DRAWER, vaultOpen = false, searchQuery = "") }
+                if (!prefs.value.swipeHintSeen) persist { dataStore.setSwipeHintSeen() }
+            }
             LauncherAction.OpenMoment -> session.update { it.copy(screen = Screen.MOMENT, dialog = null) }
             LauncherAction.OpenAway -> {
                 session.update { it.copy(screen = Screen.AWAY, dialog = null) }
@@ -159,6 +180,35 @@ class LauncherViewModel(
                 roleRequestFailed = !roleHelper.isDefaultLauncher()
             }
             LauncherAction.DismissLauncherSetup -> viewModelScope.launch { dataStore.setLauncherSetupDismissed(true) }
+            is LauncherAction.LaunchHomeEntry -> when (val e = action.entry) {
+                is HomeEntry.EssentialEntry -> launchEssential(LauncherAction.LaunchEssential(e.essential))
+                is HomeEntry.AppItem -> {
+                    val locked = state.value.drawerLocked
+                    if (locked && e.app.packageName in prefs.value.distractionPackages) {
+                        emit(LauncherEffect.Toast("${e.app.label.lowercase()} waits until focus or curfew ends"))
+                    } else {
+                        launchApp(e.app)
+                    }
+                }
+            }
+            is LauncherAction.LongPressHomeEntry -> {
+                val ids = prefs.value.homeItems
+                showDialog(LauncherDialog.HomeEntryActions(action.entry, ids.indexOf(action.entry.id), ids.size))
+            }
+            is LauncherAction.MoveHomeEntry -> {
+                session.update { it.copy(dialog = null) }
+                persist { dataStore.updateHomeItems { HomeLayout.move(it, action.id, action.delta) } }
+            }
+            is LauncherAction.RemoveHomeEntry -> {
+                session.update { it.copy(dialog = null) }
+                persist { dataStore.updateHomeItems { HomeLayout.remove(it, action.id) } }
+                emit(LauncherEffect.Toast("removed from home. it's still in the app list."))
+            }
+            LauncherAction.DoubleTapHome -> if (prefs.value.doubleTapToLock) lockNow()
+            LauncherAction.ResetHome -> {
+                persist { dataStore.resetHomeItems() }
+                emit(LauncherEffect.Toast("home reset to the five essentials"))
+            }
 
             LauncherAction.ToggleVault -> session.update { it.copy(vaultOpen = !it.vaultOpen) }
             is LauncherAction.LaunchApp -> launchApp(action.app)
@@ -175,6 +225,9 @@ class LauncherViewModel(
             is LauncherAction.ToggleDistraction -> toggleDistraction(action.app)
             LauncherAction.CancelCountdown -> cancelCountdown()
             is LauncherAction.PickNotesApp -> pickNotesApp(action.app)
+            is LauncherAction.ToggleOnHome -> toggleOnHome(action.app)
+            is LauncherAction.SetSearchQuery -> session.update { it.copy(searchQuery = action.query.take(MAX_QUERY)) }
+            LauncherAction.LaunchFirstMatch -> state.value.searchResults.firstOrNull()?.let { launchApp(it) }
 
             is LauncherAction.SaveReflection -> saveReflection(action)
             is LauncherAction.DeleteReflection -> persist { dataStore.deleteReflection(action.atMillis) }
@@ -206,6 +259,40 @@ class LauncherViewModel(
                 emit(LauncherEffect.StartActivity(intentResolver.accessibilitySettingsIntent()))
             is LauncherAction.StartFocus -> startFocus(action.minutes)
             LauncherAction.EndFocus -> persist { dataStore.setFocusUntil(0L) }
+            is LauncherAction.SetShowQuote -> persist { dataStore.setShowQuote(action.show) }
+            is LauncherAction.SetShowStats -> persist { dataStore.setShowStats(action.show) }
+            is LauncherAction.SetDoubleTapToLock -> persist { dataStore.setDoubleTapToLock(action.enabled) }
+            is LauncherAction.SetKeyboardOnAppList -> persist { dataStore.setKeyboardOnAppList(action.enabled) }
+            LauncherAction.OpenPrivacyPolicy -> emit(
+                LauncherEffect.StartActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                ),
+            )
+        }
+    }
+
+    private fun toggleOnHome(app: AppEntry) {
+        val id = HomeLayout.appId(app)
+        val ids = prefs.value.homeItems
+        session.update { it.copy(dialog = null) }
+        when {
+            id in ids -> {
+                persist { dataStore.updateHomeItems { HomeLayout.remove(it, id) } }
+                emit(LauncherEffect.Toast("removed from home"))
+            }
+            HomeLayout.isFull(ids) ->
+                emit(LauncherEffect.Toast("home holds ${HomeLayout.MAX_ITEMS}. remove one first (long-press it on home)."))
+            else -> {
+                persist { dataStore.updateHomeItems { HomeLayout.add(it, id) } }
+                emit(LauncherEffect.Toast("${app.label.lowercase()} is on home"))
+            }
+        }
+    }
+
+    /** Turns the screen off, or explains the accessibility service if it is not on yet. */
+    private fun lockNow() {
+        if (!FocusAccessibilityService.lockScreen()) {
+            showDialog(LauncherDialog.AccessibilityDisclosure(AccessibilityPurpose.LOCK_SCREEN))
         }
     }
 
@@ -213,13 +300,14 @@ class LauncherViewModel(
 
     private fun goHome() {
         cancelCountdownSilently()
-        session.update { it.copy(screen = Screen.HOME, dialog = null, vaultOpen = false) }
+        session.update { it.copy(screen = Screen.HOME, dialog = null, vaultOpen = false, searchQuery = "") }
     }
 
     private fun onBack() {
         val s = session.value
         when {
             s.dialog != null -> dismissDialog()
+            s.screen == Screen.DRAWER && s.searchQuery.isNotEmpty() -> session.update { it.copy(searchQuery = "") }
             s.screen == Screen.DRAWER -> session.update { it.copy(screen = Screen.HOME, vaultOpen = false) }
             s.screen != Screen.HOME -> session.update { it.copy(screen = Screen.HOME) }
             // On the root screen, back does nothing: the launcher must never exit.
@@ -285,7 +373,7 @@ class LauncherViewModel(
         // Reset behind the launched app so coming back always lands on the calm home screen.
         viewModelScope.launch {
             delay(RESET_AFTER_LAUNCH_MS)
-            session.update { it.copy(screen = Screen.HOME, dialog = null, vaultOpen = false) }
+            session.update { it.copy(screen = Screen.HOME, dialog = null, vaultOpen = false, searchQuery = "") }
         }
     }
 
@@ -324,9 +412,7 @@ class LauncherViewModel(
             dataStore.incrementDodgedImpulses()
             // Let the dialog animate out before the screen goes dark.
             delay(LOCK_DELAY_MS)
-            if (!FocusAccessibilityService.lockScreen()) {
-                showDialog(LauncherDialog.AccessibilityDisclosure(AccessibilityPurpose.LOCK_SCREEN))
-            }
+            lockNow()
         }
     }
 
@@ -459,6 +545,9 @@ class LauncherViewModel(
         private const val RESET_AFTER_LAUNCH_MS = 400L
         private const val LOCK_DELAY_MS = 250L
         private const val QUOTE_CHECK_INTERVAL_MS = 60_000L
+        private const val MAX_QUERY = 60
+        const val PRIVACY_POLICY_URL =
+            "https://github.com/NiranjanReddyBojja/Solis-launcher/blob/main/PRIVACY.md"
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

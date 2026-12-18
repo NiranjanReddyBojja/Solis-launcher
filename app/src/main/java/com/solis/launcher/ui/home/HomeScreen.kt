@@ -3,9 +3,9 @@ package com.solis.launcher.ui.home
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,14 +23,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.solis.launcher.domain.AwayTime
 import com.solis.launcher.domain.FocusSession
 import com.solis.launcher.system.Essential
+import com.solis.launcher.ui.HomeEntry
 import com.solis.launcher.ui.LauncherAction
 import com.solis.launcher.ui.LauncherUiState
 import com.solis.launcher.ui.theme.SolisColors
@@ -39,21 +43,13 @@ import com.solis.launcher.ui.theme.TextAction
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val PINNED = listOf(
-    Essential.PHONE,
-    Essential.MESSAGES,
-    Essential.NOTES,
-    Essential.CALENDAR,
-    Essential.CAMERA,
-)
-
-/** Distance a vertical fling must travel before it counts as a swipe. */
+/** Distance a vertical drag must travel before it counts as a swipe. */
 private val SWIPE_THRESHOLD = 72.dp
 
 /**
- * The root screen: clock, date, dodged metric, time away, one quote, five essentials, the
- * self-care and time-away links, and the impulse button. Swiping up anywhere opens the app list;
- * swiping down pulls the notification shade.
+ * The root screen, kept quiet on purpose: the time, an optional one-line status, one quote and
+ * the short list of things the user chose to keep on home. Swipe up for every app, swipe down for
+ * the shade, long-press empty space for settings, double-tap to lock (when turned on).
  */
 @Composable
 fun HomeScreen(
@@ -63,6 +59,7 @@ fun HomeScreen(
 ) {
     val thresholdPx = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
     val currentOnAction by rememberUpdatedState(onAction)
+    val haptic = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
@@ -83,6 +80,15 @@ fun HomeScreen(
                     },
                 )
             }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { currentOnAction(LauncherAction.DoubleTapHome) },
+                    onLongPress = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnAction(LauncherAction.OpenSettings)
+                    },
+                )
+            }
             .systemBarsPadding()
             .padding(horizontal = 28.dp, vertical = 24.dp),
     ) {
@@ -90,48 +96,51 @@ fun HomeScreen(
             TopBar(state, onAction)
 
             if (state.showLauncherSetup) {
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
                 LauncherSetupCard(onAction)
             }
 
-            Spacer(Modifier.weight(1f))
-            QuoteBlock(quote = state.quote, onTap = { onAction(LauncherAction.NextQuote) })
-            Spacer(Modifier.weight(1f))
+            // The quote takes whatever room is left and gives it up first on small screens.
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (state.prefs.showQuote && state.quote.isNotBlank()) {
+                    QuoteBlock(quote = state.quote, onTap = { onAction(LauncherAction.NextQuote) })
+                }
+            }
 
-            PinnedEssentials(onAction)
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextAction(
-                    text = "~ a moment",
-                    onClick = { onAction(LauncherAction.OpenMoment) },
-                    color = SolisColors.Accent,
-                    style = MaterialTheme.typography.labelLarge,
-                )
+            HomeList(state.homeEntries, onAction)
+
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                SmallLink("~ moment") { onAction(LauncherAction.OpenMoment) }
                 Spacer(Modifier.weight(1f))
-                TextAction(
-                    text = "time away ◷",
-                    onClick = { onAction(LauncherAction.OpenAway) },
+                SmallLink("⚡ pause") { onAction(LauncherAction.OpenImpulseInterceptor) }
+                Spacer(Modifier.weight(1f))
+                SmallLink("◷ away") { onAction(LauncherAction.OpenAway) }
+            }
+            if (!state.prefs.swipeHintSeen) {
+                Text(
+                    text = "swipe up for all apps · hold empty space for settings",
+                    style = MaterialTheme.typography.labelSmall,
                     color = SolisColors.Accent,
-                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
             }
-            Spacer(Modifier.height(16.dp))
-
-            SolisOutlinedButton(
-                text = "[ ⚡ INTERRUPT IMPULSE ]",
-                onClick = { onAction(LauncherAction.OpenImpulseInterceptor) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "▲ swipe up for apps  •  ▼ swipe down for shade",
-                style = MaterialTheme.typography.labelSmall,
-                color = SolisColors.Accent,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
+}
+
+@Composable
+private fun SmallLink(text: String, onClick: () -> Unit) {
+    TextAction(
+        text = text,
+        onClick = onClick,
+        color = SolisColors.Accent,
+        style = MaterialTheme.typography.labelLarge,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -146,7 +155,7 @@ private fun TopBar(state: LauncherUiState, onAction: (LauncherAction) -> Unit) {
     val noRipple = remember { MutableInteractionSource() }
 
     Column {
-        // Tap: alarms. Long-press: Solis settings (kept hidden so the home stays bare).
+        // Tap: alarms. Long-press: settings.
         Text(
             text = state.now.format(timeFormatter),
             style = MaterialTheme.typography.displayLarge,
@@ -154,6 +163,8 @@ private fun TopBar(state: LauncherUiState, onAction: (LauncherAction) -> Unit) {
             modifier = Modifier.combinedClickable(
                 interactionSource = noRipple,
                 indication = null,
+                onClickLabel = "open alarms",
+                onLongClickLabel = "open settings",
                 onClick = { onAction(LauncherAction.LaunchEssential(Essential.ALARM)) },
                 onLongClick = { onAction(LauncherAction.OpenSettings) },
             ),
@@ -165,37 +176,50 @@ private fun TopBar(state: LauncherUiState, onAction: (LauncherAction) -> Unit) {
             modifier = Modifier.combinedClickable(
                 interactionSource = noRipple,
                 indication = null,
+                onClickLabel = "open calendar",
                 onClick = { onAction(LauncherAction.LaunchEssential(Essential.CALENDAR)) },
             ),
         )
-        Spacer(Modifier.height(8.dp))
-        val n = state.prefs.dodgedToday
-        Text(
-            text = "[$n ${if (n == 1) "impulse" else "impulses"} dodged today]",
-            style = MaterialTheme.typography.labelMedium,
-            color = SolisColors.Accent,
-        )
-        // The shortest streak is the honest one: time since any flagged app was last opened.
-        state.awayStats.firstOrNull()?.let { shortest ->
-            Text(
-                text = "[${AwayTime.format(shortest.awayMillis)} away from ${shortest.app.label.lowercase()}]",
-                style = MaterialTheme.typography.labelMedium,
-                color = SolisColors.Accent,
-                modifier = Modifier.combinedClickable(
-                    interactionSource = noRipple,
-                    indication = null,
-                    onClick = { onAction(LauncherAction.OpenAway) },
-                ),
-            )
-        }
         if (state.focusActive) {
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "[focusing · ${FocusSession.format(state.focusRemainingSeconds)} left]",
+                text = "focusing · ${FocusSession.format(state.focusRemainingSeconds)} left",
                 style = MaterialTheme.typography.labelMedium,
                 color = SolisColors.White,
             )
         }
+        if (state.prefs.showStats) {
+            Spacer(Modifier.height(if (state.focusActive) 2.dp else 8.dp))
+            StatusLine(state, onAction)
+        }
     }
+}
+
+/** One quiet line: impulses dodged today and, when known, the shortest time-away streak. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StatusLine(state: LauncherUiState, onAction: (LauncherAction) -> Unit) {
+    val noRipple = remember { MutableInteractionSource() }
+    val n = state.prefs.dodgedToday
+    val parts = buildList {
+        add("$n dodged today")
+        state.awayStats.firstOrNull()?.let { shortest ->
+            add("${AwayTime.format(shortest.awayMillis)} off ${shortest.app.label.lowercase()}")
+        }
+    }
+    Text(
+        text = parts.joinToString(" · "),
+        style = MaterialTheme.typography.labelMedium,
+        color = SolisColors.Accent,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.combinedClickable(
+            interactionSource = noRipple,
+            indication = null,
+            onClickLabel = "open time away",
+            onClick = { onAction(LauncherAction.OpenAway) },
+        ),
+    )
 }
 
 @Composable
@@ -229,22 +253,54 @@ private fun QuoteBlock(quote: String, onTap: () -> Unit) {
     val noRipple = remember { MutableInteractionSource() }
     Text(
         text = quote,
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.titleMedium,
         color = SolisColors.White,
         textAlign = TextAlign.Start,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(interactionSource = noRipple, indication = null, onClick = onTap),
+            .combinedClickable(
+                interactionSource = noRipple,
+                indication = null,
+                onClickLabel = "next quote",
+                onClick = onTap,
+            ),
     )
 }
 
+/** The user's short list. Tap opens; long-press moves or removes. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PinnedEssentials(onAction: (LauncherAction) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        PINNED.forEach { essential ->
-            TextAction(
-                text = essential.label,
-                onClick = { onAction(LauncherAction.LaunchEssential(essential)) },
+private fun HomeList(entries: List<HomeEntry>, onAction: (LauncherAction) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    if (entries.isEmpty()) {
+        Text(
+            text = "home is empty. long-press an app in the list to add it here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SolisColors.Accent,
+        )
+        return
+    }
+    Column {
+        entries.forEach { entry ->
+            Text(
+                text = entry.label,
+                style = MaterialTheme.typography.titleLarge,
+                color = SolisColors.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClickLabel = "open ${entry.label}",
+                        onLongClickLabel = "edit home",
+                        onClick = { onAction(LauncherAction.LaunchHomeEntry(entry)) },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onAction(LauncherAction.LongPressHomeEntry(entry))
+                        },
+                    )
+                    .padding(vertical = 9.dp),
             )
         }
     }

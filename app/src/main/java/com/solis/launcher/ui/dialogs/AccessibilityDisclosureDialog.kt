@@ -29,7 +29,7 @@ fun AccessibilityDisclosureDialog(
         Text(
             text = when (purpose) {
                 AccessibilityPurpose.LOCK_SCREEN ->
-                    "To put your phone to sleep after you burn an impulse, Android requires Solis to use an accessibility service."
+                    "To put your phone to sleep when you ask (after you burn an impulse, or with a double-tap on home), Android requires Solis to use an accessibility service."
                 AccessibilityPurpose.NOTIFICATION_SHADE ->
                     "To pull down notifications when you swipe down, Android requires Solis to use an accessibility service."
             },

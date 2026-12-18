@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Square, outlined, monospace. The only button shape Solis uses. */
@@ -23,6 +24,7 @@ fun SolisOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     emphasized: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -35,9 +37,9 @@ fun SolisOutlinedButton(
             contentColor = SolisColors.White,
             disabledContentColor = SolisColors.Accent,
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        contentPadding = contentPadding,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

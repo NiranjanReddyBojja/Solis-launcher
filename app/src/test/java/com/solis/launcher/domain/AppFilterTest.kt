@@ -41,4 +41,22 @@ class AppFilterTest {
         )
         assertEquals(AppFilter.OTHER, AppFilter.letterOf("  "))
     }
+
+    @Test
+    fun `search ranks name starts, then word starts, then any match`() {
+        val maps = AppEntry("Google Maps", "com.maps", "Main")
+        val mail = AppEntry("Mail", "com.mail", "Main")
+        val gmail = AppEntry("Gmail", "com.gmail", "Main")
+        val sorted = AppFilter.visible(listOf(maps, mail, gmail), emptySet())
+        assertEquals(listOf(mail, maps, gmail), AppFilter.search(sorted, "ma"))
+        assertEquals(listOf(gmail), AppFilter.search(sorted, "GMA"))
+    }
+
+    @Test
+    fun `search ignores accents and blank queries`() {
+        val eclair = AppEntry("Éclair", "com.eclair", "Main")
+        assertEquals(listOf(eclair), AppFilter.search(listOf(eclair), "ecl"))
+        assertEquals(emptyList<AppEntry>(), AppFilter.search(listOf(eclair), "   "))
+        assertEquals(emptyList<AppEntry>(), AppFilter.search(listOf(eclair), "zzz"))
+    }
 }

@@ -42,6 +42,14 @@ data class LauncherPreferences(
     val reflections: List<Reflection> = emptyList(),
     /** Longest time away seen so far for each flagged app, by package name. */
     val awayBestMillis: Map<String, Long> = emptyMap(),
+    /** Ordered home entries, see [HomeLayout]. */
+    val homeItems: List<String> = HomeLayout.DEFAULT,
+    val showQuote: Boolean = true,
+    val showStats: Boolean = true,
+    val doubleTapToLock: Boolean = false,
+    val keyboardOnAppList: Boolean = false,
+    /** True once the user has opened the app list by swiping, so the hint can go away. */
+    val swipeHintSeen: Boolean = false,
 ) {
     companion object {
         const val MIN_LAUNCH_DELAY_SECONDS = 5
