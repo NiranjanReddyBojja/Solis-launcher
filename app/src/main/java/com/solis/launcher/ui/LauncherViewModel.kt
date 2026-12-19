@@ -168,7 +168,12 @@ class LauncherViewModel(
             LauncherAction.HomePressed -> goHome()
             LauncherAction.BackPressed -> onBack()
             LauncherAction.SwipeDown -> expandShade()
-            LauncherAction.Resumed -> refreshSystemStatus()
+            LauncherAction.Resumed -> {
+                refreshSystemStatus()
+                // Cheap, off the main thread, and catches a list that was read before the
+                // phone finished unlocking after a reboot.
+                viewModelScope.launch { appRepository.refresh() }
+            }
 
             is LauncherAction.LaunchEssential -> launchEssential(action)
             LauncherAction.NextQuote -> advanceQuote()

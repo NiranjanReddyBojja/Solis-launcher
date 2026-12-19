@@ -130,6 +130,9 @@ fun FocusDrawer(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.searching -> SearchResults(state, onAction, closePx)
+                // Every phone has launchable apps, so an empty list means it is still being read
+                // (for a few seconds right after a restart).
+                state.allApps.isEmpty() -> EmptyMessage("loading apps…")
                 state.appSections.isEmpty() && state.vaultApps.isEmpty() -> EmptyMessage("no apps.")
                 else -> AlphabeticalList(state, onAction, closePx)
             }

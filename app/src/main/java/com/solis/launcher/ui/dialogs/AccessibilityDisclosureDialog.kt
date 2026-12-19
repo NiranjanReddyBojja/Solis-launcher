@@ -46,7 +46,7 @@ fun AccessibilityDisclosureDialog(
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "In the next screen: Installed apps → Solis Focus → On.",
+            text = "In the next screen, open Solis Focus (often under installed or downloaded apps) and turn it on.",
             style = MaterialTheme.typography.bodyMedium,
             color = SolisColors.White,
         )

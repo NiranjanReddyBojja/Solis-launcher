@@ -3,7 +3,10 @@ package com.solis.launcher.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import android.os.UserHandle
 import com.solis.launcher.domain.AppEntry
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +30,25 @@ class AppRepository(
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
 
     suspend fun refresh() {
-        _apps.value = withContext(io) { loadApps() }
+        val loaded = withContext(io) { runCatching { loadApps() }.getOrNull() } ?: return
+        _apps.value = loaded
+    }
+
+    /**
+     * Fires [onChange] whenever the system reports that launchable apps changed, including
+     * apps becoming available once the user unlocks after a reboot (which the package
+     * broadcasts do not cover).
+     */
+    fun watch(onChange: () -> Unit) {
+        launcherApps.registerCallback(object : LauncherApps.Callback() {
+            override fun onPackageAdded(packageName: String, user: UserHandle) = onChange()
+            override fun onPackageRemoved(packageName: String, user: UserHandle) = onChange()
+            override fun onPackageChanged(packageName: String, user: UserHandle) = onChange()
+            override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange()
+            override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = onChange()
+            override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) = onChange()
+            override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) = onChange()
+        }, Handler(Looper.getMainLooper()))
     }
 
     private fun loadApps(): List<AppEntry> {

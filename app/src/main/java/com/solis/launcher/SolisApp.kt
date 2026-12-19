@@ -1,7 +1,11 @@
 package com.solis.launcher
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.solis.launcher.data.AppRepository
 import com.solis.launcher.data.DataStoreManager
 import com.solis.launcher.system.IntentResolver
@@ -51,6 +55,19 @@ class AppContainer(private val app: Application) {
 
     fun start() {
         packageReceiver.register(app)
+        appRepository.watch { appScope.launch { appRepository.refresh() } }
+        // After a reboot the launcher can start before the user unlocks, when only
+        // direct-boot apps are visible. Read the list again once the phone is unlocked.
+        ContextCompat.registerReceiver(
+            app,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    appScope.launch { appRepository.refresh() }
+                }
+            },
+            IntentFilter(Intent.ACTION_USER_UNLOCKED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         appScope.launch { appRepository.refresh() }
     }
 }
